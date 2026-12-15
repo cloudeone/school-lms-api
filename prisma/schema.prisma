@@ -1,0 +1,566 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum SemesterType {
+  GANJIL
+  GENAP
+}
+
+enum CourseAccessStatus {
+  ACTIVE
+  REVOKED
+  COMPLETED
+}
+
+enum CourseAccessAction {
+  ENROLLED
+  OPENED_WORKSPACE
+  REVOKED
+}
+
+enum MaterialStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AssignmentStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  LATE
+  GRADED
+  RETURNED
+}
+
+enum ExamStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+  TIMED_OUT
+}
+
+model Profile {
+  id         String     @id @db.Uuid
+  email      String     @unique
+  fullName   String     @map("full_name")
+  role       Role
+  status     UserStatus @default(ACTIVE)
+  nis        String?    @unique
+  nip        String?    @unique
+  phone      String?
+  avatarPath String?    @map("avatar_path")
+  classId    String?    @map("class_id") @db.Uuid
+  majorId    String?    @map("major_id") @db.Uuid
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  class               SchoolClass?         @relation("StudentClass", fields: [classId], references: [id], onDelete: SetNull)
+  major               Major?               @relation("UserMajor", fields: [majorId], references: [id], onDelete: SetNull)
+  subjectPool         SubjectTeacher[]
+  taughtCourses       Course[]             @relation("CourseTeacher")
+  courseAccesses      StudentCourseAccess[]
+  courseAccessLogs    CourseAccessLog[]
+  createdMaterials    LearningMaterial[]   @relation("MaterialAuthor")
+  materialProgress    MaterialProgress[]
+  createdAssignments  Assignment[]         @relation("AssignmentAuthor")
+  submissions         AssignmentSubmission[] @relation("StudentSubmissions")
+  gradedSubmissions   AssignmentSubmission[] @relation("GradedByTeacher")
+  createdExams        Exam[]               @relation("ExamAuthor")
+  examAttempts        ExamAttempt[]
+  grades              Grade[]
+  sentNotifications   Notification[]       @relation("NotificationSender")
+  directNotifications Notification[]       @relation("NotificationRecipient")
+  notificationReads   NotificationRead[]
+  updatedSettings     SystemSetting[]
+  auditLogs           AuditLog[]
+
+  @@index([role, status])
+  @@index([classId])
+  @@index([majorId])
+  @@map("profiles")
+}
+
+model AcademicYear {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  startDate DateTime @map("start_date")
+  endDate   DateTime @map("end_date")
+  isActive  Boolean  @default(false) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  semesters Semester[]
+  classes   SchoolClass[]
+  courses   Course[]
+
+  @@map("academic_years")
+}
+
+model Semester {
+  id             String       @id @default(uuid()) @db.Uuid
+  academicYearId String       @map("academic_year_id") @db.Uuid
+  name           SemesterType
+  startDate      DateTime     @map("start_date")
+  endDate        DateTime     @map("end_date")
+  isActive       Boolean      @default(false) @map("is_active")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  courses      Course[]
+
+  @@unique([academicYearId, name])
+  @@map("semesters")
+}
+
+model Major {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  name        String
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  classes  SchoolClass[]
+  profiles Profile[]     @relation("UserMajor")
+  subjects Subject[]
+  courses  Course[]
+
+  @@map("majors")
+}
+
+model SchoolClass {
+  id             String   @id @default(uuid()) @db.Uuid
+  name           String
+  gradeLevel     Int      @map("grade_level")
+  majorId        String   @map("major_id") @db.Uuid
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  major        Major        @relation(fields: [majorId], references: [id], onDelete: Restrict)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  students     Profile[]    @relation("StudentClass")
+  courses      Course[]
+
+  @@unique([name, academicYearId])
+  @@index([majorId])
+  @@index([academicYearId])
+  @@map("classes")
+}
+
+model Subject {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  name        String
+  description String?
+  majorId     String?  @map("major_id") @db.Uuid
+  gradeLevel  Int?     @map("grade_level")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  major           Major?           @relation(fields: [majorId], references: [id], onDelete: SetNull)
+  subjectTeachers SubjectTeacher[]
+  courses         Course[]
+
+  @@index([majorId])
+  @@index([isActive])
+  @@map("subjects")
+}
+
+model SubjectTeacher {
+  id         String   @id @default(uuid()) @db.Uuid
+  subjectId  String   @map("subject_id") @db.Uuid
+  teacherId  String   @map("teacher_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  subject Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacher Profile  @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  courses Course[] @relation("CourseSubjectTeacher")
+
+  @@unique([subjectId, teacherId])
+  @@index([teacherId])
+  @@map("subject_teachers")
+}
+
+model Course {
+  id             String   @id @default(uuid()) @db.Uuid
+  title          String
+  description    String?
+  subjectId      String   @map("subject_id") @db.Uuid
+  teacherId      String   @map("teacher_id") @db.Uuid
+  classId        String   @map("class_id") @db.Uuid
+  majorId        String   @map("major_id") @db.Uuid
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  semesterId     String   @map("semester_id") @db.Uuid
+  kkm            Int      @default(75)
+  isPublished    Boolean  @default(true) @map("is_published")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  subject        Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  teacher        Profile        @relation("CourseTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  subjectTeacher SubjectTeacher @relation("CourseSubjectTeacher", fields: [subjectId, teacherId], references: [subjectId, teacherId], onDelete: Restrict, onUpdate: Cascade)
+  class          SchoolClass    @relation(fields: [classId], references: [id], onDelete: Restrict)
+  major          Major          @relation(fields: [majorId], references: [id], onDelete: Restrict)
+  academicYear   AcademicYear   @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  semester       Semester       @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+
+  studentAccesses StudentCourseAccess[]
+  accessLogs      CourseAccessLog[]
+  materials       LearningMaterial[]
+  assignments     Assignment[]
+  exams           Exam[]
+  grades          Grade[]
+  notifications   Notification[]
+
+  @@unique([subjectId, classId, academicYearId, semesterId])
+  @@index([teacherId])
+  @@index([classId, majorId])
+  @@index([subjectId])
+  @@map("courses")
+}
+
+model StudentCourseAccess {
+  id             String             @id @default(uuid()) @db.Uuid
+  studentId      String             @map("student_id") @db.Uuid
+  courseId       String             @map("course_id") @db.Uuid
+  status         CourseAccessStatus @default(ACTIVE)
+  accessedAt     DateTime           @default(now()) @map("accessed_at")
+  lastAccessedAt DateTime           @default(now()) @map("last_accessed_at")
+  accessCount    Int                @default(1) @map("access_count")
+
+  student Profile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course  Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, courseId])
+  @@index([courseId, status])
+  @@map("student_course_accesses")
+}
+
+model CourseAccessLog {
+  id         String             @id @default(uuid()) @db.Uuid
+  studentId  String             @map("student_id") @db.Uuid
+  courseId   String             @map("course_id") @db.Uuid
+  action     CourseAccessAction
+  occurredAt DateTime           @default(now()) @map("occurred_at")
+  metadata   Json?
+
+  student Profile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course  Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, occurredAt])
+  @@index([courseId, occurredAt])
+  @@map("course_access_logs")
+}
+
+model LearningMaterial {
+  id           String         @id @default(uuid()) @db.Uuid
+  courseId     String         @map("course_id") @db.Uuid
+  createdById  String         @map("created_by_id") @db.Uuid
+  title        String
+  description  String?
+  content      String?
+  filePath     String?        @map("file_path")
+  fileName     String?        @map("file_name")
+  fileMimeType String?        @map("file_mime_type")
+  fileSize     Int?           @map("file_size")
+  orderIndex   Int            @default(0) @map("order_index")
+  status       MaterialStatus @default(DRAFT)
+  publishedAt  DateTime?      @map("published_at")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  course    Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdBy Profile            @relation("MaterialAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  progress  MaterialProgress[]
+
+  @@index([courseId, status, orderIndex])
+  @@map("learning_materials")
+}
+
+model MaterialProgress {
+  id          String   @id @default(uuid()) @db.Uuid
+  materialId  String   @map("material_id") @db.Uuid
+  studentId   String   @map("student_id") @db.Uuid
+  completedAt DateTime @default(now()) @map("completed_at")
+
+  material LearningMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  student  Profile          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, studentId])
+  @@index([studentId])
+  @@map("material_progress")
+}
+
+model Assignment {
+  id           String           @id @default(uuid()) @db.Uuid
+  courseId     String           @map("course_id") @db.Uuid
+  createdById  String           @map("created_by_id") @db.Uuid
+  title        String
+  instructions String
+  dueAt        DateTime         @map("due_at")
+  maxScore     Int              @default(100) @map("max_score")
+  allowLate    Boolean          @default(false) @map("allow_late")
+  status       AssignmentStatus @default(DRAFT)
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  course      Course                 @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdBy   Profile                @relation("AssignmentAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  attachments AssignmentAttachment[]
+  submissions AssignmentSubmission[]
+
+  @@index([courseId, status, dueAt])
+  @@map("assignments")
+}
+
+model AssignmentAttachment {
+  id           String   @id @default(uuid()) @db.Uuid
+  assignmentId String   @map("assignment_id") @db.Uuid
+  filePath     String   @map("file_path")
+  fileName     String   @map("file_name")
+  fileMimeType String   @map("file_mime_type")
+  fileSize     Int      @map("file_size")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@index([assignmentId])
+  @@map("assignment_attachments")
+}
+
+model AssignmentSubmission {
+  id                 String           @id @default(uuid()) @db.Uuid
+  assignmentId       String           @map("assignment_id") @db.Uuid
+  studentId          String           @map("student_id") @db.Uuid
+  answerText         String?          @map("answer_text")
+  attachmentPath     String?          @map("attachment_path")
+  attachmentName     String?          @map("attachment_name")
+  attachmentMimeType String?          @map("attachment_mime_type")
+  attachmentSize     Int?             @map("attachment_size")
+  status             SubmissionStatus @default(SUBMITTED)
+  score              Decimal?         @db.Decimal(5, 2)
+  feedback           String?
+  isGradePublished   Boolean          @default(false) @map("is_grade_published")
+  submittedAt        DateTime         @default(now()) @map("submitted_at")
+  gradedAt           DateTime?        @map("graded_at")
+  gradedById         String?          @map("graded_by_id") @db.Uuid
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student    Profile    @relation("StudentSubmissions", fields: [studentId], references: [id], onDelete: Cascade)
+  gradedBy   Profile?   @relation("GradedByTeacher", fields: [gradedById], references: [id], onDelete: SetNull)
+
+  @@unique([assignmentId, studentId])
+  @@index([studentId])
+  @@index([assignmentId, status])
+  @@map("assignment_submissions")
+}
+
+model Exam {
+  id               String     @id @default(uuid()) @db.Uuid
+  courseId         String     @map("course_id") @db.Uuid
+  createdById      String     @map("created_by_id") @db.Uuid
+  title            String
+  description      String?
+  startAt          DateTime   @map("start_at")
+  endAt            DateTime   @map("end_at")
+  durationMinutes  Int        @map("duration_minutes")
+  status           ExamStatus @default(DRAFT)
+  isScorePublished Boolean    @default(false) @map("is_score_published")
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+
+  course    Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdBy Profile        @relation("ExamAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  questions ExamQuestion[]
+  attempts  ExamAttempt[]
+
+  @@index([courseId, status, startAt])
+  @@map("exams")
+}
+
+model ExamQuestion {
+  id           String       @id @default(uuid()) @db.Uuid
+  examId       String       @map("exam_id") @db.Uuid
+  questionText String       @map("question_text")
+  questionType QuestionType @default(MULTIPLE_CHOICE) @map("question_type")
+  points       Int          @default(10)
+  orderIndex   Int          @default(0) @map("order_index")
+
+  exam    Exam         @relation(fields: [examId], references: [id], onDelete: Cascade)
+  options ExamOption[]
+  answers ExamAnswer[]
+
+  @@index([examId, orderIndex])
+  @@map("exam_questions")
+}
+
+model ExamOption {
+  id         String  @id @default(uuid()) @db.Uuid
+  questionId String  @map("question_id") @db.Uuid
+  label      String
+  optionText String  @map("option_text")
+  isCorrect  Boolean @default(false) @map("is_correct")
+
+  question ExamQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answers  ExamAnswer[]
+
+  @@index([questionId])
+  @@map("exam_options")
+}
+
+model ExamAttempt {
+  id              String        @id @default(uuid()) @db.Uuid
+  examId          String        @map("exam_id") @db.Uuid
+  studentId       String        @map("student_id") @db.Uuid
+  startedAt       DateTime      @default(now()) @map("started_at")
+  expiresAt       DateTime      @map("expires_at")
+  submittedAt     DateTime?     @map("submitted_at")
+  status          AttemptStatus @default(IN_PROGRESS)
+  rawScore        Decimal?      @map("raw_score") @db.Decimal(5, 2)
+  maxScore        Decimal?      @map("max_score") @db.Decimal(5, 2)
+  percentageScore Decimal?      @map("percentage_score") @db.Decimal(5, 2)
+
+  exam    Exam         @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student Profile      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  answers ExamAnswer[]
+
+  @@unique([examId, studentId])
+  @@index([studentId])
+  @@map("exam_attempts")
+}
+
+model ExamAnswer {
+  id               String  @id @default(uuid()) @db.Uuid
+  attemptId        String  @map("attempt_id") @db.Uuid
+  questionId       String  @map("question_id") @db.Uuid
+  selectedOptionId String? @map("selected_option_id") @db.Uuid
+  isCorrect        Boolean? @map("is_correct")
+  pointsEarned     Decimal @default(0) @map("points_earned") @db.Decimal(5, 2)
+
+  attempt        ExamAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question       ExamQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedOption ExamOption?  @relation(fields: [selectedOptionId], references: [id], onDelete: SetNull)
+
+  @@unique([attemptId, questionId])
+  @@map("exam_answers")
+}
+
+model Grade {
+  id                String   @id @default(uuid()) @db.Uuid
+  courseId          String   @map("course_id") @db.Uuid
+  studentId         String   @map("student_id") @db.Uuid
+  assignmentAverage Decimal? @map("assignment_average") @db.Decimal(5, 2)
+  examAverage       Decimal? @map("exam_average") @db.Decimal(5, 2)
+  kkmSnapshot       Int      @default(75) @map("kkm_snapshot")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  course  Course  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student Profile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, studentId])
+  @@index([studentId])
+  @@map("grades")
+}
+
+model Notification {
+  id          String   @id @default(uuid()) @db.Uuid
+  senderId    String?  @map("sender_id") @db.Uuid
+  recipientId String?  @map("recipient_id") @db.Uuid
+  targetRole  Role?    @map("target_role")
+  courseId    String?  @map("course_id") @db.Uuid
+  title       String
+  message     String
+  category    String   @default("ANNOUNCEMENT")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  sender    Profile?           @relation("NotificationSender", fields: [senderId], references: [id], onDelete: SetNull)
+  recipient Profile?           @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  course    Course?            @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  reads     NotificationRead[]
+
+  @@index([recipientId, createdAt])
+  @@index([targetRole, createdAt])
+  @@index([courseId, createdAt])
+  @@map("notifications")
+}
+
+model NotificationRead {
+  id             String   @id @default(uuid()) @db.Uuid
+  notificationId String   @map("notification_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  readAt         DateTime @default(now()) @map("read_at")
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user         Profile      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, userId])
+  @@map("notification_reads")
+}
+
+model SystemSetting {
+  key         String   @id
+  value       Json
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  updatedBy Profile? @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("system_settings")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  actorRole  Role?    @map("actor_role")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json?
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor Profile? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
