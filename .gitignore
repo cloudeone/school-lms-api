@@ -10,8 +10,12 @@ src/generated/
 # Env
 .env
 .env*.local
+.vercel
 
 # Logs & OS
 *.log
 .DS_Store
 Thumbs.db
+
+.vercel
+.env*
